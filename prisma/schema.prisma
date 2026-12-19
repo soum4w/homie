@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Gender {
+  MALE
+  FEMALE
+  NON_BINARY
+  OTHER
+}
+
+enum FeedGenderPreference {
+  MALE
+  FEMALE
+  BOTH
+}
+
+enum Religion {
+  HINDUISM
+  ISLAM
+  CHRISTIANITY
+  SIKHISM
+  BUDDHISM
+  JAINISM
+  JUDAISM
+  ATHEIST
+  AGNOSTIC
+  SPIRITUAL
+  OTHER
+  PREFER_NOT_TO_SAY
+}
+
+enum Diet {
+  VEG
+  NON_VEG
+  EGGETARIAN
+  VEGAN
+}
+
+enum HabitFrequency {
+  NEVER
+  SOCIALLY
+  REGULARLY
+}
+
+enum LivingStatus {
+  CURRENTLY_LIVING_IN_AN_APARTMENT_FLAT_PG
+  LOOKING_TO_MOVE_IN
+}
+
+enum PoliticalView {
+  APOLITICAL
+  MODERATE
+  LEFT
+  RIGHT
+  COMMUNIST
+  SOCIALIST
+}
+
+enum InteractionType {
+  SAY_HI
+  SKIP
+}
+
+enum RetentionMode {
+  DAY_1
+  DAYS_7
+}
+
+enum ReportStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+// ==========================================
+// MODELS
+// ==========================================
+
+model User {
+  id           String @id @default(cuid())
+  email        String @unique
+  passwordHash String
+  role         Role   @default(USER)
+
+  // Onboarding (Required once onboarding is complete)
+  onboardingCompleted Boolean @default(false)
+  name                String?
+  gender              Gender?
+  city                String?
+  area                String?
+  state               String?
+
+  // Onboarding (Optional)
+  religion     Religion?
+  sleepTime    String?         // e.g. "11:00 PM" or "Night Owl"
+  wakeUpTime   String?         // e.g. "7:00 AM" or "Early Bird"
+  diet         Diet?
+  drinking     HabitFrequency?
+  smoking      HabitFrequency?
+  livingStatus LivingStatus?
+  anything_else          String?         @db.Text
+
+  // Extended Profile (Profile tab)
+  profession String?
+  politics   PoliticalView?
+  interests  String[]        @default([])
+  causes     String[]        @default([])
+  languages  String[]        @default([])
+
+  // Settings & Discovery Preferences
+  isVisible       Boolean              @default(true)
+  hideFromGenders Gender[]             @default([])
+  showInFeed      FeedGenderPreference @default(BOTH)
+
+  // Moderation
+  isBanned    Boolean   @default(false)
+  bannedUntil DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  photos                Photo[]
+  sentInteractions      Interaction[]  @relation("SentInteractions")
+  receivedInteractions  Interaction[]  @relation("ReceivedInteractions")
+  conversationsAsUser1  Conversation[] @relation("ConversationUser1")
+  conversationsAsUser2  Conversation[] @relation("ConversationUser2")
+  sentMessages          Message[]
+  blocksInitiated       Block[]        @relation("Blocker")
+  blocksReceived        Block[]        @relation("Blocked")
+  reportsFiled          Report[]       @relation("Reporter")
+  reportsAgainst        Report[]       @relation("Reported")
+
+  @@index([onboardingCompleted, isVisible, isBanned])
+}
+
+model Photo {
+  id        String   @id @default(cuid())
+  userId    String
+  url       String
+  fileKey   String   // UploadThing file key (needed to delete the file on remove/account delete)
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, order])
+}
+
+model Interaction {
+  id         String          @id @default(cuid())
+  fromUserId String
+  toUserId   String
+  type       InteractionType
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+
+  fromUser User @relation("SentInteractions", fields: [fromUserId], references: [id], onDelete: Cascade)
+  toUser   User @relation("ReceivedInteractions", fields: [toUserId], references: [id], onDelete: Cascade)
+
+  @@unique([fromUserId, toUserId])
+  @@index([toUserId, type])
+  @@index([fromUserId, type, updatedAt])
+}
+
+model Conversation {
+  id            String        @id @default(cuid())
+  user1Id       String
+  user2Id       String
+  retentionMode RetentionMode @default(DAY_1)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user1    User      @relation("ConversationUser1", fields: [user1Id], references: [id], onDelete: Cascade)
+  user2    User      @relation("ConversationUser2", fields: [user2Id], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@unique([user1Id, user2Id])
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String   @db.Text
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, expiresAt])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+  @@index([blockedId])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  reportedId String
+  reason     String
+  details    String?      @db.Text
+  status     ReportStatus @default(PENDING)
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+
+  reporter User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  reported User @relation("Reported", fields: [reportedId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+}
